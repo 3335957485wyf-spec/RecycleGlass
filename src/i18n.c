@@ -30,7 +30,6 @@ static const wchar_t *g_zh[S_COUNT] = {
     /* S_CONFIRM_TITLE       */ L"清空回收站？",
     /* S_CONFIRM_HINT        */ L"永久删除 %lld 项 · %ls",
     /* S_CONFIRM_CANCEL      */ L"取消",
-    /* S_SET_OPACITY         */ L"透明度",
     /* S_SET_MATERIAL        */ L"材质浓度",
     /* S_SET_BLUR            */ L"模糊半径",
     /* S_SET_THEME           */ L"主题",
@@ -63,6 +62,7 @@ static const wchar_t *g_zh[S_COUNT] = {
     /* S_TOAST_RESET         */ L"已恢复默认外观",
     /* S_TOAST_BUSY          */ L"正在处理，请稍候",
     /* S_TOAST_AUTOSTART_FAILED */ L"无法更新开机启动设置",
+    /* S_BUSY_EMPTY_N        */ L"正在清空… 已删 %lld 项",
 };
 
 static const wchar_t *g_en[S_COUNT] = {
@@ -95,7 +95,6 @@ static const wchar_t *g_en[S_COUNT] = {
     L"Empty Recycle Bin?",
     L"Permanently delete %lld items · %ls",
     L"Cancel",
-    L"Opacity",
     L"Material",
     L"Blur radius",
     L"Theme",
@@ -128,6 +127,7 @@ static const wchar_t *g_en[S_COUNT] = {
     L"Appearance reset",
     L"Busy — try again in a moment",
     L"Could not update Windows startup settings",
+    L"Emptying… %lld removed",
 };
 
 static const wchar_t **g_table = g_zh;

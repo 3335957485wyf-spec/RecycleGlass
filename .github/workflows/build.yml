@@ -46,11 +46,19 @@ jobs:
 
   site:
     name: Publish site
+    needs: exe
     runs-on: ubuntu-latest
     # 只有 main 才更新官网，避免旧标签把线上页面回滚。
     if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
+
+      # 官网的「直接下载」指向 site/assets/RecycleGlass.exe：把这一步刚编出来的
+      # exe 放进站点，页面上的下载就跟 main 保持一致，不用再手工提交二进制。
+      - uses: actions/download-artifact@v4
+        with:
+          name: RecycleGlass-windows-x64
+          path: site/assets
 
       - name: Deploy site/ to gh-pages
         env:

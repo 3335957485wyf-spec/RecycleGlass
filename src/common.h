@@ -36,7 +36,7 @@
 #include <math.h>
 
 #define RG_APP_NAME  L"RecycleGlass"
-#define RG_VERSION   L"4.15.10"
+#define RG_VERSION   L"4.16.7"
 /* Shared squircle exponent: flatter shoulders than a rounded rectangle, with a
  * tighter, more deliberate corner than a circle. */
 #define RG_SQUIRCLE_N 2.0f
@@ -71,7 +71,9 @@ static inline float rg_concentric(float outer_radius, float inset)
 }
 
 #define RG_CLASS     L"RecycleGlassWidgetC"
+#ifndef RG_MUTEX
 #define RG_MUTEX     L"RecycleGlassSingletonC"
+#endif
 #define RG_TASKBAR_MSG L"TaskbarCreated"
 
 /* ---- custom messages ---------------------------------------------------- */

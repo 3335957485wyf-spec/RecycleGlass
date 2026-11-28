@@ -36,7 +36,6 @@ typedef enum {
     S_CONFIRM_TITLE,
     S_CONFIRM_HINT,         /* %lld items · %ls · permanent */
     S_CONFIRM_CANCEL,
-    S_SET_OPACITY,
     S_SET_MATERIAL,
     S_SET_BLUR,
     S_SET_THEME,
@@ -69,6 +68,7 @@ typedef enum {
     S_TOAST_RESET,
     S_TOAST_BUSY,
     S_TOAST_AUTOSTART_FAILED,
+    S_BUSY_EMPTY_N,         /* %lld items already gone */
     S_COUNT
 } RgStr;
 

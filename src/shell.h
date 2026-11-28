@@ -6,6 +6,10 @@
 
 BOOL shell_query(long long *count, long long *size);
 BOOL shell_empty(BOOL confirm);
+
+/* Entries removed since the running empty started (0 when nothing is in
+ * flight).  Drives the card's live counter. */
+long long shell_empty_progress(void);
 void shell_open_bin(void);
 
 /* Send a list of filesystem paths to the recycle bin.

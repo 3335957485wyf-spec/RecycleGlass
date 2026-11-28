@@ -99,6 +99,7 @@ static ID3D11PixelShader   *g_ps_down, *g_ps_bh, *g_ps_bv, *g_ps_up;
 static ID3D11SamplerState  *g_sampler;
 static ID3D11Buffer        *g_cb;
 static CRITICAL_SECTION     g_lk;
+static BOOL                 g_lk_ready;
 static INIT_ONCE            g_once = INIT_ONCE_STATIC_INIT;
 
 /* full-res src/out + half-res ping-pong + readback staging */
@@ -248,7 +249,14 @@ static void draw_ps(ID3D11PixelShader *ps, ID3D11ShaderResourceView *srv,
     g_ctx->lpVtbl->PSSetShaderResources(g_ctx, 0, 1, srvs);
 }
 
-static BOOL CALLBACK gpu_once(PINIT_ONCE once, PVOID param, PVOID *ctx)
+/* Builds the device and the whole shader set.  Caller holds g_lk, or is the
+ * one-time initializer that just created it.
+ *
+ * Re-runnable on purpose: the device is the single biggest thing this process
+ * keeps resident (~50 MB of private bytes on top of a 21 MB baseline), so it is
+ * built on first use and can be dropped again when the glass goes quiet; the
+ * next drag then builds a fresh one instead of silently losing the GPU path. */
+static BOOL device_create_locked(void)
 {
     ID3DBlob *vs_b, *psd_b, *psh_b, *psv_b, *psu_b;
     D3D11_SAMPLER_DESC sd;
@@ -256,19 +264,6 @@ static BOOL CALLBACK gpu_once(PINIT_ONCE once, PVOID param, PVOID *ctx)
     HRESULT hr;
     static const D3D_FEATURE_LEVEL lv[] = { D3D_FEATURE_LEVEL_11_0,
                                             D3D_FEATURE_LEVEL_10_0 };
-
-    (void)once; (void)param; (void)ctx;
-    InitializeCriticalSection(&g_lk);
-
-    {
-        HMODULE m = LoadLibraryW(L"d3dcompiler_47.dll");
-        if (!m)
-            m = LoadLibraryW(L"d3dcompiler_43.dll");
-        if (m)
-            pD3DCompile = (PFN_D3DCompile)GetProcAddress(m, "D3DCompile");
-        if (!pD3DCompile)
-            return TRUE;      /* no shader compiler; CPU path only */
-    }
 
     hr = D3D11CreateDevice(NULL, D3D_DRIVER_TYPE_HARDWARE, NULL,
                            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
@@ -348,31 +343,53 @@ fail:
     return TRUE;
 }
 
+/* One-time: the lock and the shader compiler.  Cheap enough to run even when
+ * the device is never built (a user who never drags the card never pays for
+ * a D3D11 device at all). */
+static BOOL CALLBACK gpu_once(PINIT_ONCE once, PVOID param, PVOID *ctx)
+{
+    HMODULE m;
+
+    (void)once; (void)param; (void)ctx;
+    InitializeCriticalSection(&g_lk);
+    g_lk_ready = TRUE;
+
+    /* Escape hatch: a broken driver (or a machine where the device itself is
+     * the footprint problem) can be forced onto the CPU path without a build. */
+    {
+        char v[8];
+        if (GetEnvironmentVariableA("RG_NOGPU", v, sizeof(v)) > 0 && v[0] != '0')
+            return TRUE;
+    }
+
+    m = LoadLibraryW(L"d3dcompiler_47.dll");
+    if (!m)
+        m = LoadLibraryW(L"d3dcompiler_43.dll");
+    if (m)
+        pD3DCompile = (PFN_D3DCompile)GetProcAddress(m, "D3DCompile");
+    if (!pD3DCompile)
+        return TRUE;          /* no shader compiler; CPU path only */
+
+    return device_create_locked();
+}
+
 BOOL gpu_blur_init(void)
 {
     InitOnceExecuteOnce(&g_once, gpu_once, NULL, NULL);
+    if (!g_dev && pD3DCompile && g_lk_ready)
+    {
+        EnterCriticalSection(&g_lk);
+        if (!g_dev)
+            device_create_locked();
+        LeaveCriticalSection(&g_lk);
+    }
     return g_dev != NULL && g_vs != NULL;
 }
 
-void gpu_blur_shutdown(void)
-{
-    if (!g_dev)
-        return;
-    EnterCriticalSection(&g_lk);
-    cache_free();
-    if (g_cb)      { g_cb->lpVtbl->Release(g_cb);      g_cb = NULL; }
-    if (g_sampler) { g_sampler->lpVtbl->Release(g_sampler); g_sampler = NULL; }
-    if (g_ps_up)   { g_ps_up->lpVtbl->Release(g_ps_up);   g_ps_up = NULL; }
-    if (g_ps_bv)   { g_ps_bv->lpVtbl->Release(g_ps_bv);   g_ps_bv = NULL; }
-    if (g_ps_bh)   { g_ps_bh->lpVtbl->Release(g_ps_bh);   g_ps_bh = NULL; }
-    if (g_ps_down) { g_ps_down->lpVtbl->Release(g_ps_down); g_ps_down = NULL; }
-    if (g_vs)      { g_vs->lpVtbl->Release(g_vs);      g_vs = NULL; }
-    if (g_ctx)     { g_ctx->lpVtbl->Release(g_ctx);     g_ctx = NULL; }
-    if (g_dev)     { g_dev->lpVtbl->Release(g_dev);     g_dev = NULL; }
-    LeaveCriticalSection(&g_lk);
-}
 
-BOOL gpu_blur2x(const BYTE *src, BYTE *dst, int w, int h, float sigma)
+
+BOOL gpu_blur2x_ex(const BYTE *src, BYTE *dst, int w, int h, float sigma,
+                   BOOL allow_init)
 {
     D3D11_BOX box;
     D3D11_MAPPED_SUBRESOURCE mr;
@@ -382,6 +399,10 @@ BOOL gpu_blur2x(const BYTE *src, BYTE *dst, int w, int h, float sigma)
     HRESULT hr;
 
     if (!src || !dst || w < 4 || h < 4)
+        return FALSE;
+    /* No device yet and this is not a frame that needs the fast path: let the
+     * caller keep its CPU blur rather than waking a 50 MB device for it. */
+    if (!allow_init && !g_dev)
         return FALSE;
     if (!gpu_blur_init())
         return FALSE;

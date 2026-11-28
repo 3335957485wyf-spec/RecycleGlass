@@ -9,7 +9,7 @@
 [官网与下载](https://3335957485wyf-spec.github.io/RecycleGlass/) · [更新日志](CHANGELOG.md)
 
 ![Platform](https://img.shields.io/badge/Windows-10%202004%2B%20%7C%2011-0078D6)
-![Version](https://img.shields.io/badge/version-4.12.2-6E8BFF)
+![Version](https://img.shields.io/badge/version-4.16.7-6E8BFF)
 ![Language](https://img.shields.io/badge/language-C-555555)
 ![Size](https://img.shields.io/badge/exe-0.45%20MB%20·%20MiSans%20included-8A8F98)
 ![License](https://img.shields.io/badge/license-MIT-3DA639)
@@ -69,7 +69,24 @@
 
 ## 下载
 
-到 Releases 下载 `RecycleGlass.exe`（0.45 MB），双击即可运行，绿色免安装。
+**最新版本 4.16.7** · 0.59 MB · 绿色免安装，双击即用
+
+- **[直接下载 exe](https://3335957485wyf-spec.github.io/RecycleGlass/assets/RecycleGlass.exe)**（官网最新构建）
+- [全部版本 / 历史版本](https://github.com/3335957485wyf-spec/RecycleGlass/releases)
+
+SHA-256 `701c2f01…0ab2`　·　文件名 `RecycleGlass.exe`
+
+### 4.16.7 更新了什么
+
+- **清空回收站：4000 项 4.39 s → 1.52 s**（约 2.9×），过程中显示「已删 N 项」
+- **计数**改为直接读 `$Recycle.Bin`：一次 0 ms（原 ~47 ms），与系统计数一致
+- **内存**：不拖动时 71 MB → 18 MB（D3D 设备改为首次拖动才创建）
+- **菜单残影**：重叠处的惨白撕裂带与关闭后的幽灵都已修掉
+- **模糊滑杆全程实时**；面板磨砂在打开时定住，拖动和松手都不再整体刷新
+- **卡片下边缘**：暗带 + 细亮线改成连续渐变
+- 新增崩溃日志（调用栈 + minidump）；清理了 4 个死函数与 1 条无用文案
+
+完整历史见 [CHANGELOG.md](CHANGELOG.md)。
 
 **系统要求**：Windows 10 2004+ / Windows 11。
 （用到了 `SetWindowDisplayAffinity(WDA_EXCLUDEFROMCAPTURE)` 让卡片把自己排除在截图之外，
@@ -90,7 +107,6 @@ Win10 2004 之前没有这个 API，实时模糊会退化成壁纸模糊。）
 
 | 项 | 作用 |
 |---|---|
-| 透明度 | 卡片整体不透明度（含按钮、文字） |
 | 材质浓度 | 底色浓度：越低越透，越高越实 |
 | 模糊半径 | 背景模糊强度 |
 | 主题 | 跟随系统 / 浅色 / 深色 |
@@ -139,7 +155,10 @@ src/
   config.c       配置读写与迁移
   i18n.c         中英文案
   droptarget.c   OLE IDropTarget（把文件拖进卡片）
-  shell.c        回收站读写与体积格式化
+  capture.c      取屏、自反解（把本进程的窗口从抓屏里还原出去）
+  blur_gpu.c     D3D11 模糊（只有拖动帧才建设备）
+  shell.c        回收站读写、体积格式化、批量删除与计数
+  crash.c        未处理异常 → 调用栈 + minidump
 res/
   app.rc         图标 + VERSIONINFO
   app-icon.ico   多尺寸图标（16–256）
@@ -166,8 +185,9 @@ site/            官网（推到 gh-pages）
 
 ## 已知限制
 
-- 清空走系统的 `SHEmptyRecycleBin`，几万项时会比较慢（界面会实时显示剩余项数）
+- 清空时若遇到被占用的文件会回退到系统的 `SHEmptyRecycleBin`（那一档会慢，界面会显示剩余项数）
 - 托盘图标有系统缓存，换图标后需要重启资源管理器或重新登录才刷新
+- 拖动过一次之后 D3D 设备常驻内存（约 70 MB），不拖动则保持 ~18 MB
 
 ## 许可
 
@@ -176,5 +196,4 @@ site/            官网（推到 gh-pages）
 图标几何来自 [Lucide](https://lucide.dev)（ISC）；形变/采样算法参考了
 [morphicons](https://www.morphicons.com)（MIT），仅在生成阶段使用，不随程序分发。
 
-> 3.x 的 Python 源码仍保留在 `recycle_glass/` 与 `run.py` 里，作为原型参考；
-> 4.0 起的正式版本由 `src/` 下的 C 代码构建。
+> 3.x 的 Python 原型已从仓库移除（仍可在 git 历史里找回）；4.0 起的正式版本由 `src/` 下的 C 代码构建。

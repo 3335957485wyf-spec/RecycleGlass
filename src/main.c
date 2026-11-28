@@ -4,11 +4,13 @@
 #include "i18n.h"
 #include "render.h"
 #include "glass.h"
+#include "blur_gpu.h"
 #include "capture.h"
 #include "shell.h"
 #include "droptarget.h"
 #include "menu.h"
 #include "resource.h"
+#include "crash.h"
 
 #define POLL_MS        5000
 #define QUERY_FALLBACK_MS 15000
@@ -563,15 +565,20 @@ static BOOL save_cfg(void)
 static POINT g_frame_pos;
 static BOOL  g_frame_moves;
 
-static void invalidate_backdrop(void)
+static void drop_backdrop_cache(void)
 {
-    glass_live_invalidate();
     glass_release(&g_backdrop);
     glass_release(&g_rim);
     g_backdrop_valid = FALSE;
     g_rim_valid = FALSE;
     g_backdrop_blur = -1.0f;
     g_backdrop_live = FALSE;
+}
+
+static void invalidate_backdrop(void)
+{
+    glass_live_invalidate();
+    drop_backdrop_cache();
 }
 
 /* Backdrop source and display affinity.
@@ -846,6 +853,15 @@ static void subtitle_text(wchar_t *out, size_t cap)
     if (g_busy)
     {
         long long secs = (long long)((now_ms() - g_busy_t0) / 1000);
+        long long done = g_busy_kind == 1 ? shell_empty_progress() : 0;
+
+        /* A big bin takes a while; a number that moves is worth more than a
+         * clock that ticks, so once anything has gone the count takes over. */
+        if (done > 0)
+        {
+            swprintf_s(out, cap, T(S_BUSY_EMPTY_N), done);
+            return;
+        }
         swprintf_s(out, cap, T(g_busy_kind == 2 ? S_BUSY_RECYCLE : S_BUSY_EMPTY),
                    secs);
         return;
@@ -2214,10 +2230,12 @@ static void menu_set(int id, float v)
 
     case RG_SET_BLUR:
         g_cfg.blur_radius = rg_clampf(v, 0.0f, 48.0f);
-        invalidate_backdrop();
-        /* Re-blur the capture we already have.  Without this the slider drops
-         * the cache on every step, the worker grabs the screen again (8-10 ms
-         * each) and the card flashes back to the wallpaper while dragging. */
+        /* Only the derived picture is stale, not the captured plane.  Calling
+         * invalidate_backdrop() here also threw the live tile away - and with
+         * the panel open the worker is parked, so nothing could rebuild it:
+         * after the first release the card stopped following the knob (and the
+         * panel had no plane left to patch with). */
+        drop_backdrop_cache();
         glass_live_reblur(g_cfg.blur_radius);
         render_invalidate();
         refresh();
@@ -2885,7 +2903,8 @@ static LRESULT CALLBACK wnd_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                  * repaint below would always miss, falling back to the
                  * wallpaper.  The capture worker publishes a new generation on
                  * its own and notifies us; follow() only has to keep it aimed
-                 * at the card. */
+                 * at the card.  refresh() has its own identical-state skip, so
+                 * an unchanged desktop costs a compare, not a composite. */
                 refresh();
             }
             break;
@@ -3138,6 +3157,7 @@ static void session_notify_init(HWND h)
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE prev, PWSTR cmdline, int show)
 {
+    crash_install();
     MSG msg;
     HANDLE mutex;
     BOOL autostart_ok;

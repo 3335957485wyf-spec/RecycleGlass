@@ -140,6 +140,12 @@ static int  g_page;
 static int  g_hover = -1;
 
 static int  g_drag_slider = -1;
+/* The panel's own frost is fixed for the session.  It used to follow
+ * cfg->blur_radius, which meant every step of the blur slider re-blurred the
+ * whole backdrop: the panel visibly "refreshed" under the finger, and once
+ * more when the drag ended.  A menu is read, not adjusted - its material can
+ * stay put and pick up a new blur the next time it opens. */
+static float g_bd_frost = 15.3f;
 static int  g_drag_slider_final;    /* row index being dragged */
 static int  g_seg_hover = -1;       /* segment under the pointer in a row */
 static ULONGLONG g_slider_tick;
@@ -330,7 +336,20 @@ static int icon_index(void)
 
 static Row *add(int kind, int id, const wchar_t *label, int icon)
 {
-    Row *r = &g_rows[g_nrows++];
+    static Row overflow;   /* a page longer than the table lands here */
+    Row *r;
+
+    if (g_nrows >= (int)RG_COUNT(g_rows))
+    {
+        /* Dropping the row is a far better failure than writing past the
+         * table, and no page is anywhere near this long today. */
+        memset(&overflow, 0, sizeof(overflow));
+        overflow.kind = kind;
+        overflow.id = id;
+        overflow.label = label;
+        return &overflow;
+    }
+    r = &g_rows[g_nrows++];
     memset(r, 0, sizeof(*r));
     r->kind = kind;
     r->id = id;
@@ -1432,12 +1451,14 @@ static void ensure_backdrop(void)
     int bw = PANEL_W + rp * 2;
     int bh = rows_height() + rp * 2;
     /* A menu is READ, so its frosted material always diffuses the desktop a
-     * little even at blur = 0.  The old punch used to hide sharp window text
-     * by flattening the capture; with a clean capture we get the real desktop
-     * back and must supply that diffusion honestly. */
-    float br = g_host->cfg->blur_radius + 12.0f;
-    int q = (int)lroundf(g_host->cfg->blur_radius * 10.0f);
+     * little even at blur = 0.  The amount is frozen when the panel opens (see
+     * g_bd_frost): following the slider meant a full re-blur of the panel on
+     * every step and one more at release, which reads as the menu refreshing
+     * itself while you drag. */
+    float br = g_bd_frost;
+    int q = (int)lroundf(g_bd_frost * 10.0f);
     int cap_h = backdrop_cap_h();
+    BOOL ok_cap;
     RgBitmap fresh;
 
     if (g_bd_valid && g_bd_x == bx && g_bd_y == by &&
@@ -1456,13 +1477,22 @@ static void ensure_backdrop(void)
              * frame.  The card's live tile is deliberately left untouched:
              * its magnifier capture is clean, and rebuilding the shared tile
              * through the plate here made the card's glass shift tone the
-             * instant the panel opened. */
-            if (glass_capture(bx, by, bw, cap_h, &g_bd_raw))
+             * instant the panel opened.
+             *
+             * The card is left *in* this grab on purpose.  It sits behind the
+             * panel, so it is plain background here - and un-compositing it
+             * cannot work anyway: the icon, the buttons and the labels are
+             * opaque, so the pixels behind them do not exist in the frame and
+             * the hole filler smeared a pale band across them.  That band was
+             * the imprint users saw at the panel's edge. */
+            glass_set_capture_skip(1 << 0);
+            ok_cap = glass_capture(bx, by, bw, cap_h, &g_bd_raw);
+            glass_set_capture_skip(0);
+            if (ok_cap)
             {
                 g_bd_raw_x = bx;
                 g_bd_raw_y = by;
-            }
-        }
+            }        }
 
         if (g_bd_raw.px && g_bd_raw_q != q)
         {
@@ -2201,15 +2231,20 @@ static LRESULT CALLBACK menu_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     }
 
     case WM_TIMER:
-        if (wp == 1 && g_drag_slider < 0)
+        if (wp == 1)
         {
             POINT pt;
 
+            /* Escape closes from anywhere, including mid-drag: a panel that
+             * refuses to go away while the pointer holds a slider is a trap. */
             if (GetAsyncKeyState(VK_ESCAPE) & 0x8001)
             {
                 menu_hide();
                 return 0;
             }
+
+            if (g_drag_slider >= 0)
+                return 0;   /* an outside click must not steal a live drag */
 
             if (GetTickCount64() - g_shown_at > 220 &&
                 (GetAsyncKeyState(VK_LBUTTON) & 0x8000 ||
@@ -2247,8 +2282,18 @@ static LRESULT CALLBACK menu_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
                 g_shown = FALSE;
                 KillTimer(hwnd, 2);
                 ShowWindow(hwnd, SW_HIDE);
+                /* Only now is the panel really off screen, so only now may the
+                 * card grab again - and the invalidate below is what rebuilds
+                 * its backdrop from that clean frame. */
+                glass_live_menu(FALSE);
                 menu_sync_capture();   /* window gone: drop the fallback rect */
                 glass_live_invalidate();  /* card backdrop: fresh desktop now */
+                /* The session's grab is a tall, padded rect (a few MB).  While
+                 * the panel is down nothing reads it, and reopening recaptures
+                 * anyway, so hand it back instead of holding it all day. */
+                glass_release(&g_bd_raw);
+                glass_release(&g_bd_blur);
+                g_bd_raw_q = -1;
                 return 0;
             }
 
@@ -2472,6 +2517,8 @@ void menu_show(int screen_x, int screen_y)
         return;
 
     g_page = 0;
+    /* Session frost: whatever the slider says now, this panel keeps it. */
+    g_bd_frost = rg_clampf(g_host->cfg->blur_radius, 0.0f, 48.0f) + 12.0f;
     g_hover = -1;
     g_seg_hover = -1;
     g_drag_slider = -1;
@@ -2561,11 +2608,16 @@ void menu_hide(void)
     if (!g_hwnd || !g_shown || g_closing)
         return;
 
-    /* Fade out first; the animation timer does the actual ShowWindow. */
+    /* Fade out first; the animation timer does the actual ShowWindow.
+     *
+     * The card's capture stays paused for the whole fade.  Releasing it here
+     * let the worker grab a frame with the panel still on screen - the panel
+     * is 120 ms of fading pixels above the card, and a grab landing inside
+     * that window baked it into the card's backdrop, where it stayed until
+     * the next recapture.  That was the ghost left behind after closing. */
     g_shown = FALSE;
     g_closing = TRUE;
     g_drag_slider = -1;
-    glass_live_menu(FALSE);     /* let the card own the capture again */
     KillTimer(g_hwnd, 1);
     if (GetCapture() == g_hwnd)
         ReleaseCapture();
@@ -2576,6 +2628,8 @@ void menu_hide(void)
 void menu_shutdown(void)
 {
     g_closing = FALSE;
+    /* Never leave the card's capture parked if the panel dies mid-fade. */
+    glass_live_menu(FALSE);
     if (g_hwnd)
     {
         KillTimer(g_hwnd, 1);

@@ -1177,6 +1177,16 @@ typedef struct {
 
 static SelfLayer g_self[2];
 
+/* Bit i set: leave self layer i *in* the grab instead of un-compositing it.
+ *
+ * Un-blending is only correct for the window that wants to see what IT hides.
+ * The panel sits on top of the card, so for the panel's own backdrop the card
+ * is ordinary desktop content: subtracting it would invent the pixels behind
+ * the card (opaque ink - the icon, the buttons, the labels - cannot be
+ * recovered at all, and the hole filler smears a pale band there).  That band
+ * is the "closing the menu leaves an imprint" the panel used to show. */
+static volatile LONG g_self_skip;
+
 /* The startup seed runs while the window is created but still hidden, so the
  * grab is already clean even though a surface is registered.  Ignoring the
  * layers for that one capture is what lets the plate learn the pixels the
@@ -1230,18 +1240,6 @@ void glass_present(void)
 /* which: 0 = card, 1 = context menu.  Pass NULL to forget the surface. */
 static volatile LONG g_self_tick;   /* when the card surface last changed */
 
-/* Age of the card's surface in ms.  A grab may only be taken with the fast
- * duplication path while the surface has been stable for longer than one
- * composition: otherwise the frame can still contain the previous upload, and
- * inverting the composite against the new one leaves a ghost of the old. */
-int glass_self_age_ms(void)
-{
-    LONG t0 = InterlockedCompareExchange(&g_self_tick, 0, 0);
-    if (!t0)
-        return 1 << 20;
-    return (int)((DWORD)GetTickCount() - (DWORD)t0);
-}
-
 void glass_set_self_layer(int which, const BYTE *px, int w, int h, int x, int y)
 {
     SelfLayer *L;
@@ -1280,6 +1278,11 @@ void glass_set_self_layer(int which, const BYTE *px, int w, int h, int x, int y)
     L->y = y;
     L->valid = TRUE;
     LeaveCriticalSection(&g_cap_lock);
+}
+
+void glass_set_capture_skip(int mask)
+{
+    InterlockedExchange(&g_self_skip, (LONG)mask);
 }
 
 /* TRUE when a layered window covers this screen pixel with anything but its
@@ -1503,6 +1506,7 @@ static BOOL self_unblend(BYTE *px, int cw, int ch, int ox, int oy)
     size_t need = (size_t)cw * (size_t)ch;
     int i;
     BOOL touched = FALSE;
+    BOOL skipped = FALSE;
 
     if (!px || cw <= 0 || ch <= 0)
         return FALSE;
@@ -1528,6 +1532,15 @@ static BOOL self_unblend(BYTE *px, int cw, int ch, int ox, int oy)
         RECT lr, hit;
         int x, y;
 
+        if (InterlockedCompareExchange(&g_self_skip, 0, 0) & (1 << i))
+        {
+            /* Kept deliberately: this layer is background for this grab, not
+             * something to reconstruct.  Report "handled" so the caller does
+             * not punch a hole over it instead. */
+            if (L->valid && L->px)
+                skipped = TRUE;
+            continue;
+        }
         if (!L->valid || !L->px)
             continue;
         lr.left = L->x; lr.top = L->y;
@@ -1574,7 +1587,7 @@ static BOOL self_unblend(BYTE *px, int cw, int ch, int ox, int oy)
     }
 
     if (!touched)
-        return FALSE;
+        return skipped;   /* TRUE: our windows are already accounted for */
     unblend_fill(px, cw, ch, hole);
     return TRUE;
 }
@@ -3099,7 +3112,12 @@ BOOL glass_drag_backdrop(int x, int y, int w, int h, float blur_radius,
 
         if (gb)
         {
-            if (gpu_blur2x(card, gb, w, h, r))
+            /* Build the D3D11 device only for a frame that actually needs the
+             * drag-speed path (or when one is already up).  A still card blurs
+             * on the CPU in ~2 ms and the widget then never carries the
+             * device's ~50 MB of private bytes for the whole session. */
+            if (gpu_blur2x_ex(card, gb, w, h, r,
+                              InterlockedCompareExchange(&g_hold, 0, 0) != 0))
             {
                 out->w = w;
                 out->h = h;
@@ -3257,28 +3275,6 @@ BOOL glass_blur_half(const RgBitmap *src, float radius, RgBitmap *out)
     return TRUE;
 }
 
-BOOL glass_blurred_copy(const RgBitmap *src, float radius, RgBitmap *out)
-{
-    size_t bytes;
-    BYTE *px;
-
-    if (!src || !src->px || !out || src->w <= 0 || src->h <= 0)
-        return FALSE;
-
-    bytes = (size_t)src->w * src->h * 4;
-    px = (BYTE *)malloc(bytes);
-    if (!px)
-        return FALSE;
-
-    memcpy(px, src->px, bytes);
-    blur_bgra(px, src->w, src->h, radius * g_blur_scale);
-
-    out->w = src->w;
-    out->h = src->h;
-    out->px = px;
-    return TRUE;
-}
-
 BOOL glass_crop(const RgBitmap *src, int w, int h, RgBitmap *out)
 {
     BYTE *px;
@@ -3309,7 +3305,12 @@ BOOL glass_live_reblur(float blur_radius)
 
     live_init();
     EnterCriticalSection(&g_live_lock);
-    if (g_ltp.valid && g_ltp.raw && g_ltp.radius != r)
+    /* All three pointers have to be there before the copy: a plane can be
+     * published with raw bytes but no blurred buffer yet in the frame where the
+     * worker is switching sizes, and memcpy(NULL, ...) is a hard crash rather
+     * than a frame that simply misses. */
+    if (g_ltp.valid && g_ltp.raw && g_ltp.px && g_ltp.w > 0 && g_ltp.h > 0 &&
+        g_ltp.radius != r)
     {
         memcpy(g_ltp.px, g_ltp.raw, (size_t)g_ltp.w * g_ltp.h * 4);
         blur_bgra(g_ltp.px, g_ltp.w, g_ltp.h, r / (float)g_ltp.scale);

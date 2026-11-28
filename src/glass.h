@@ -99,7 +99,6 @@ BOOL glass_capture(int x, int y, int w, int h, RgBitmap *out);
 void glass_unfreeze_plane(void);
 
 /* Blurs `src` into a freshly allocated `out`. */
-BOOL glass_blurred_copy(const RgBitmap *src, float radius, RgBitmap *out);
 
 /* Same result at half the cost: downsample, blur, bilinear upscale. */
 BOOL glass_blur_half(const RgBitmap *src, float radius, RgBitmap *out);
@@ -110,8 +109,12 @@ BOOL glass_blur_half(const RgBitmap *src, float radius, RgBitmap *out);
  * 1 = menu.  Call with px = NULL when the window is hidden/destroyed. */
 void glass_set_self_layer(int which, const BYTE *px, int w, int h, int x, int y);
 
+/* Bit i set: keep self layer i in the capture instead of un-compositing it.
+ * Set by whoever grabs while another of our windows is legitimately part of
+ * the desktop behind it (the panel over the card), cleared right after. */
+void glass_set_capture_skip(int mask);
+
 /* Age in ms of the card's uploaded surface (large before the first upload). */
-int glass_self_age_ms(void);
 
 /* Bracket one UpdateLayeredWindow plus its glass_set_self_layer() call.  A
  * grab waits on the compositor inside this guard, so it can never see a

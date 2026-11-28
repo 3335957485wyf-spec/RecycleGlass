@@ -1864,6 +1864,25 @@ static GpBitmap *rim_layer(int w, int h, int radius, int a0, ARGB border,
                 as = (spec + wall) * (0.72f * dir + 0.55f * lobe) * (float)a0;
             }
             as *= env_gain;
+            /* The catch has to leave as light, not stop as the end of a band.
+             * Along the bottom the light only grazes the edge, so the arc used
+             * to terminate in a short bright line where the corner tangents
+             * meet the flat run - on a clear card over a bright page that line
+             * read as a painted highlight with a hard start.  Fading the catch
+             * out over the last fifth of the height turns it into the gradient
+             * a grazing reflection actually is, and leaves the top and sides
+             * (where the light really does fall) untouched. */
+            if (h > 12)
+            {
+                float vt = (float)y / (float)(h - 1);
+
+                if (vt > 0.80f)
+                {
+                    float u = (vt - 0.80f) / 0.20f;
+
+                    as *= 1.0f - 0.62f * (u * u * (3.0f - 2.0f * u));
+                }
+            }
             if (d > 0.0f)
             {
                 /* Outside the silhouette only a half-pixel bloom survives.  On

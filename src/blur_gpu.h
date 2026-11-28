@@ -18,14 +18,19 @@
 
 #include <windows.h>
 
-/* Lazy one-time device + shader setup.  Safe to call repeatedly. */
+/* Lazy device + shader setup.  Safe to call repeatedly; builds the device on
+ * first use (the caller decides when that is worth it). */
 BOOL gpu_blur_init(void);
-void gpu_blur_shutdown(void);
 
 /* Full-resolution in/out: src/dst are w*h BGRA (4 bytes/pixel, w,h >= 4).
- * sigma is the FULL-resolution blur sigma (glass_drag_backdrop's r); the
- * chain blurs at half resolution with sigma/2 exactly like the CPU path.
- * dst receives the blurred, upsampled frame; alpha = 255. */
-BOOL gpu_blur2x(const BYTE *src, BYTE *dst, int w, int h, float sigma);
+ * sigma is the FULL-resolution blur sigma (glass_drag_backdrop's r); the chain
+ * blurs at half resolution with sigma/2 exactly like the CPU path.
+ *
+ * allow_init = FALSE refuses to *create* the device: frames that are not on the
+ * drag fast path then keep the caller's CPU blur instead of waking a 50 MB
+ * D3D11 device for a widget that never gets dragged.  Once a drag has built the
+ * device, later calls reuse it for the rest of the session. */
+BOOL gpu_blur2x_ex(const BYTE *src, BYTE *dst, int w, int h, float sigma,
+                   BOOL allow_init);
 
 #endif
