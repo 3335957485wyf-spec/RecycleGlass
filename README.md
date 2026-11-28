@@ -69,12 +69,12 @@
 
 ## 下载
 
-**最新版本 4.16.7** · 0.59 MB · 绿色免安装，双击即用
+**最新版本 4.16.7** · 约 0.5 MB · 绿色免安装，双击即用
 
 - **[直接下载 exe](https://3335957485wyf-spec.github.io/RecycleGlass/assets/RecycleGlass.exe)**（官网最新构建）
 - [全部版本 / 历史版本](https://github.com/3335957485wyf-spec/RecycleGlass/releases)
 
-SHA-256 `701c2f01…0ab2`　·　文件名 `RecycleGlass.exe`
+文件名 `RecycleGlass.exe`　·　SHA-256 以 Release 附件为准（官网直链是每次构建生成的）
 
 ### 4.16.7 更新了什么
 
