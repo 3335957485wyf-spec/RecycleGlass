@@ -11,7 +11,7 @@
 ![Platform](https://img.shields.io/badge/Windows-10%202004%2B%20%7C%2011-0078D6)
 ![Version](https://img.shields.io/badge/version-4.16.7-6E8BFF)
 ![Language](https://img.shields.io/badge/language-C-555555)
-![Size](https://img.shields.io/badge/exe-0.45%20MB%20·%20MiSans%20included-8A8F98)
+![Size](https://img.shields.io/badge/exe-0.5%20MB%20·%20MiSans%20included-8A8F98)
 ![License](https://img.shields.io/badge/license-MIT-3DA639)
 ![Website](https://img.shields.io/badge/website-3335957485wyf--spec.github.io%2FRecycleGlass-9AA6FF)
 ![Build](https://github.com/3335957485wyf-spec/RecycleGlass/actions/workflows/build.yml/badge.svg)
@@ -46,7 +46,7 @@
 - 拖入时即时预览：`释放以回收 3 项 · 12.4 MB`，不用松手才知道会收进去什么
 - 实时显示 `项数 · 占用空间`，空/满两种图标状态
 - 悬停浮出「打开 / 清空」；清空前有确认面板，明确写出会删掉多少项、多少体积
-- 清空过程中显示 `正在清空… 剩余 N 项`，不会看着像卡死
+- 清空过程中显示 `正在清空… 已删 N 项`，不会看着像卡死
 - 右键菜单：打开回收站 / 清空回收站 / 外观设置 / 开机自启动 / 跟随系统缩放 / 退出
 - 外观设置：主题、六组渐变强调色、界面大小、圆角、图标风格、材质浓度、模糊半径、边缘折射
 - 玻璃材质：**未置顶时只采样桌面**（壁纸 + 桌面图标），其他软件的窗口不会糊进玻璃；
@@ -54,7 +54,7 @@
   + 超椭圆转角（n=3）+ 边缘沿圆弧折射真实背景（带色散）+ 顶边高光衰减；浅色深色两套配色
 - 图标主题：卡片、托盘、窗口图标共用同一套渐变；可切回原始蓝色图标
 - 多显示器：卡片始终限制在工作区内，拖到屏幕边缘也不会跑丢
-- 「截屏可见」开关（默认开）：系统截图/录屏能拍到卡片与菜单，软件自己会从背景采样中抠掉自身
+- 卡片始终参与截屏：系统截图/录屏能拍到卡片与菜单，软件自己会从背景采样里抠掉自身
 - 配置存在 `%APPDATA%\RecycleGlass\config.json`，日志在 `%LOCALAPPDATA%\RecycleGlass\recycleglass.log`
 
 ## 截图
@@ -131,8 +131,8 @@ build.bat
 make            # 产物 build/RecycleGlass.exe
 ```
 
-两者产出的都是同一个单文件 exe（约 0.83 MB），链接
-`gdiplus / shell32 / ole32 / oleaut32 / uuid / shlwapi / user32 / gdi32 / advapi32`。
+两者产出的都是同一个单文件 exe（约 0.5 MB），链接
+`gdiplus / shell32 / ole32 / oleaut32 / uuid / shlwapi / user32 / gdi32 / advapi32 / comdlg32 / d3d11 / winmm / dbghelp`。
 
 ### 自动构建
 
