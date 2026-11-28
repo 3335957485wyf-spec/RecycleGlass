@@ -43,6 +43,18 @@ jobs:
           files: build/RecycleGlass.exe
           generate_release_notes: true
           fail_on_unmatched_files: true
+          body: |
+            ### 本次更新
+
+            - **清空回收站 4000 项：4.39 s → 1.52 s**（约 2.9x），过程中显示「已删 N 项」
+            - **计数**改为直接读 `$Recycle.Bin`：一次 0 ms（原 ~47 ms），与资源管理器一致
+            - **内存**：不拖动时 71 MB → 18 MB（D3D 设备改为首次拖动才创建）
+            - **菜单**：重叠处的惨白撕裂带、关闭后的幽灵、松手时的整体刷新全部修掉；
+              模糊滑杆恢复全程实时
+            - **卡片下边缘**：暗带 + 细亮线改成连续渐变
+            - 新增**崩溃日志**（调用栈 + minidump）
+
+            下载后双击即用，绿色免安装。完整日志见仓库 `CHANGELOG.md`。
 
   site:
     name: Publish site
